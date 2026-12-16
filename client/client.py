@@ -192,6 +192,49 @@ def build_menu(api: Api) -> list[Menu]:
     ]
 
 
+def log(message: str) -> None:
+    """把客户端自身的关键事件写到 %APPDATA%\\SoftwareHubClient\\client.log。"""
+    try:
+        import time
+
+        path = data_dir() / "client.log"
+        if path.exists() and path.stat().st_size > 256 * 1024:
+            path.unlink()
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
+    except Exception:
+        pass
+
+
+def enable_context_menu() -> None:
+    """打开 WebView2 的右键菜单。
+
+    pywebview 的 edgechromium 后端把 `AreDefaultContextMenusEnabled` 绑在 debug 上
+    （debug=False 时右键菜单被关闭），而 debug 模式会顺带弹出开发者工具窗口。
+    这里在 WebView2 初始化完成后单独把右键菜单打开，不进入 debug。
+    """
+    try:
+        from webview.platforms.edgechromium import EdgeChrome
+    except Exception as exc:  # noqa: BLE001
+        log(f"右键菜单：无法加载 edgechromium 后端（{exc!r}）")
+        return
+
+    original = EdgeChrome.on_webview_ready
+
+    def patched(self, sender, args):
+        original(self, sender, args)
+        try:
+            if args.IsSuccess:
+                sender.CoreWebView2.Settings.AreDefaultContextMenusEnabled = True
+                log("右键菜单：已开启")
+            else:
+                log("右键菜单：WebView2 初始化失败，跳过")
+        except Exception as exc:  # noqa: BLE001
+            log(f"右键菜单：开启失败（{exc!r}）")
+
+    EdgeChrome.on_webview_ready = patched
+
+
 def _debug_probe(window: webview.Window) -> None:
     """调试用：把页面内状态写到日志，便于排查 JS API 注入问题。"""
     import time
@@ -221,6 +264,7 @@ def _debug_probe(window: webview.Window) -> None:
 
 
 def main() -> None:
+    enable_context_menu()
     api = Api()
     window = webview.create_window(
         APP_TITLE,
@@ -230,6 +274,7 @@ def main() -> None:
         height=720,
         min_size=(720, 520),
         background_color="#f5f6f8",
+        text_select=True,
     )
     api._window = window
     webview.start(

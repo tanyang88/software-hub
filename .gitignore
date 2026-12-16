@@ -7,5 +7,6 @@ software-hub-docker.zip
 software-hub-docker/
 build/
 dist/
+.venv-client/
 *.spec
 software-hub-client.exe
