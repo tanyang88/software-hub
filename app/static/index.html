@@ -312,6 +312,47 @@ docker compose exec -e RESET_PASSWORD=新密码 software-hub python app/reset_pa
       </section>
 
       <section class="settings-section">
+        <h4 data-i18n="settings.githubSection">GitHub 发布</h4>
+        <p class="hint-text" data-i18n="settings.githubHint">在卡片的「🌐 GitHub 地址」里填入仓库地址后，系统会自动抓取该仓库的最新正式版和预发行版，并在卡片上显示「🌐 Github 发布」行。后台会按下面的缓存时长定时刷新。</p>
+        <label class="switch-line">
+          <span data-i18n="settings.githubEnabled">启用 GitHub 发布抓取</span>
+          <input type="checkbox" id="settingGithubEnabled">
+          <span class="switch-track"></span>
+        </label>
+        <label class="switch-line">
+          <span data-i18n="settings.githubPrerelease">卡片上同时显示预发行版</span>
+          <input type="checkbox" id="settingGithubPrerelease">
+          <span class="switch-track"></span>
+        </label>
+        <div class="form-item">
+          <label for="settingGithubToken" data-i18n="settings.githubToken">GitHub Access Token（可选，提升速率上限）</label>
+          <input type="password" id="settingGithubToken" autocomplete="off" placeholder="ghp_xxx / github_pat_xxx">
+          <button type="button" class="btn btn-small btn-ghost" id="githubTokenClear" data-i18n="settings.githubTokenClear">清除 Token</button>
+          <p class="hint-text" id="githubTokenHint" data-i18n="settings.githubTokenEmpty">当前未设置 Token，GitHub 匿名访问每小时仅 60 次。</p>
+        </div>
+        <div class="form-item">
+          <label for="settingGithubProxy" data-i18n="settings.githubProxy">HTTP 代理（可选）</label>
+          <input type="text" id="settingGithubProxy" placeholder="http://192.168.1.2:7890">
+        </div>
+        <div class="form-item">
+          <label for="settingGithubCacheHours" data-i18n="settings.githubCacheHours">缓存时长（小时，到点后重新抓取）</label>
+          <input type="number" id="settingGithubCacheHours" min="1" max="720" step="1" inputmode="numeric">
+        </div>
+        <div class="form-item">
+          <label for="settingGithubScanMinutes" data-i18n="settings.githubScanMinutes">后台巡检间隔（分钟）</label>
+          <input type="number" id="settingGithubScanMinutes" min="5" max="1440" step="1" inputmode="numeric">
+        </div>
+        <div class="section-actions">
+          <span class="form-error" id="githubError"></span>
+          <div class="btn-group">
+            <button type="button" class="btn btn-small btn-ghost" id="githubTest" data-i18n="settings.githubTest">测试连接</button>
+            <button type="button" class="btn btn-small btn-ghost" id="githubRefreshAll" data-i18n="settings.githubRefreshAll">立即刷新全部</button>
+          </div>
+        </div>
+        <p class="hint-text" id="githubTestResult"></p>
+      </section>
+
+      <section class="settings-section">
         <h4 data-i18n="settings.account">账号安全</h4>
         <div class="form-item">
           <label for="accUsername" data-i18n="settings.newUsername">新用户名</label>
@@ -359,7 +400,7 @@ docker compose exec -e RESET_PASSWORD=新密码 software-hub python app/reset_pa
 
       <section class="settings-section">
         <h4 data-i18n="settings.about">关于</h4>
-        <p class="about-version" data-i18n="settings.aboutVersion">当前版本：2.4.10</p>
+        <p class="about-version" data-i18n="settings.aboutVersion">当前版本：2.5.0</p>
       </section>
 
     </div>
@@ -462,6 +503,18 @@ docker compose exec -e RESET_PASSWORD=新密码 software-hub python app/reset_pa
             <input type="text" name="url_github" placeholder="https://github.com/xxx/xxx">
             <input type="text" name="url_github_text" maxlength="60" placeholder="链接显示文字" data-i18n-ph="form.linkText">
             <span class="row-spacer"></span>
+          </div>
+          <!-- GitHub 发布：填了仓库地址后自动识别并展示最新正式版 / 预发行版 -->
+          <div class="gh-release" id="ghReleaseBox" hidden>
+            <div class="gh-release-head">
+              <span class="gh-release-title" data-i18n="form.ghReleaseTitle">🌐 GitHub 发布</span>
+              <span class="gh-release-status" id="ghReleaseStatus"></span>
+            </div>
+            <div class="gh-release-rows" id="ghReleaseRows"></div>
+            <div class="gh-release-actions">
+              <input type="text" name="github_tag_filter" maxlength="60" placeholder="标签过滤（可选），如 ^v 或 desktop-v" data-i18n-ph="form.ghTagFilter">
+              <button type="button" class="btn btn-small btn-ghost" id="ghReleaseRefresh" data-i18n="form.ghRefresh">🔄 重新检测</button>
+            </div>
           </div>
           <div class="three-row">
             <input type="text" name="url_release_label" maxlength="30" placeholder="📌 版本更新" data-i18n-ph="form.labelDefaultRelease">

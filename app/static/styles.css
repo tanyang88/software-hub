@@ -1080,6 +1080,7 @@ button, input, textarea, select { font-family: inherit; }
 
 .form-item input[type="text"],
 .form-item input[type="password"],
+.form-item input[type="number"],
 .form-item textarea,
 .form-item select {
   width: 100%;
@@ -1095,6 +1096,7 @@ button, input, textarea, select { font-family: inherit; }
 
 .form-item input[type="text"]:focus,
 .form-item input[type="password"]:focus,
+.form-item input[type="number"]:focus,
 .form-item textarea:focus,
 .form-item select:focus { border-color: var(--primary); background: #fff; }
 
@@ -1163,6 +1165,37 @@ button, input, textarea, select { font-family: inherit; }
 .three-row .row-spacer { display: block; }
 .extra-row .rm { justify-self: start; }
 .extra-row.dragging { opacity: 0.55; }
+
+/* GitHub 发布：填了仓库地址后出现在「🌐 GitHub 地址」下方的只读预览区 */
+.gh-release {
+  margin: 2px 0 6px 28px;
+  padding: 8px 10px 10px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.gh-release-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.gh-release-title { font-weight: 600; font-size: 13px; }
+.gh-release-status { font-size: 12px; color: var(--text-muted); }
+.gh-release-status.is-error { color: var(--danger); }
+.gh-release-rows { display: flex; flex-direction: column; gap: 2px; }
+.gh-release-rows:empty { display: none; }
+.gh-release-rows .card-line { font-size: 13px; line-height: 1.75; }
+.gh-release-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.gh-release-actions input { width: 100%; min-width: 0; font-size: 12px; }
+.gh-release-actions .btn { white-space: nowrap; }
 
 /* 下载地址保持改造前的两输入框形态：左侧拖曳手柄 + 名称占 34% + 链接自适应 */
 .download-row {
@@ -1735,6 +1768,7 @@ button, input, textarea, select { font-family: inherit; }
 [data-theme="dark"] .page-jump input,
 [data-theme="dark"] .form-item input[type="text"],
 [data-theme="dark"] .form-item input[type="password"],
+[data-theme="dark"] .form-item input[type="number"],
 [data-theme="dark"] .form-item textarea,
 [data-theme="dark"] .form-item select,
 [data-theme="dark"] .side-box select,
@@ -1962,6 +1996,12 @@ button, input, textarea, select { font-family: inherit; }
   opacity: 0;
   pointer-events: none;
 }
+
+/* 连续两个开关（GitHub 发布区块）之间留出间隔，避免贴在一起 */
+.settings-section .switch-line + .switch-line { margin-top: 6px; }
+.settings-section .switch-line + .form-item { margin-top: 12px; }
+#githubTokenClear { margin-top: 8px; }
+#githubTokenHint { margin-top: 6px; }
 
 .switch-track {
   position: relative;

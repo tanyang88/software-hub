@@ -122,6 +122,20 @@
       'card.remove': '删除',
       'card.website': '🌐 官方网站：',
       'card.github': '🌐 GitHub 地址：',
+      'card.githubRelease': '🌐 Github 发布：',
+      'gh.stable': '发行版',
+      'gh.prerelease': '预发行版',
+      'gh.loading': '正在向 GitHub 查询最新发布…',
+      'gh.needUrl': '填入 GitHub 仓库地址后会自动显示最新发布',
+      'gh.error.disabled': 'GitHub 发布抓取已在设置中关闭',
+      'gh.error.invalid_url': '这不是有效的 GitHub 仓库地址',
+      'gh.error.not_found': '仓库不存在，或没有访问权限',
+      'gh.error.auth': 'Token 无效，或没有该仓库的权限',
+      'gh.error.rate_limit': '被 GitHub 限流，请稍后重试或在设置里填 Token',
+      'gh.error.network': '网络不通或超时，可在设置里配置代理',
+      'gh.error.no_release': '该仓库还没有发布 Release',
+      'gh.error.unknown': '抓取失败，请稍后重试',
+      'gh.onlyPrerelease': '当前只有预发行版，还没有正式版',
       'card.release': '📌 版本更新：',
       'card.docs': '📖 官方文档：',
       'card.support': '💻 支持系统：',
@@ -244,8 +258,30 @@
       'settings.hotHint': '近 7 天 = 0.6×近 7 天 + 0.4×近 30 天衰减；近 30 天 = 单窗口衰减；关闭后排序里不再显示「热门排序」。',
       'settings.searchSection': '搜索',
       'settings.searchHighlight': '搜索结果高亮关键词显示',
+      'settings.githubSection': 'GitHub 发布',
+      'settings.githubHint': '在卡片的「🌐 GitHub 地址」里填入仓库地址后，系统会自动抓取该仓库的最新正式版与预发行版，并在卡片上显示「🌐 Github 发布」行；后台按缓存时长定时刷新。',
+      'settings.githubEnabled': '启用 GitHub 发布抓取',
+      'settings.githubPrerelease': '卡片上同时显示预发行版',
+      'settings.githubToken': 'GitHub Access Token（可选，提升速率上限）',
+      'settings.githubTokenEmpty': '当前未设置 Token，GitHub 匿名访问每小时仅 60 次。',
+      'settings.githubTokenSet': '已设置 Token（留空不修改，填新值覆盖）。',
+      'settings.githubTokenClear': '清除 Token',
+      'settings.githubProxy': 'HTTP 代理（可选）',
+      'settings.githubCacheHours': '缓存时长（小时，到点后重新抓取）',
+      'settings.githubScanMinutes': '后台巡检间隔（分钟）',
+      'settings.githubTest': '测试连接',
+      'settings.githubRefreshAll': '立即刷新全部',
+      'settings.githubTesting': '测试中…',
+      'settings.githubTestOk': '连接正常：{repo}，耗时 {ms}ms，剩余额度 {left}/{limit}',
+      'settings.githubTestFail': '连接失败：{message}',
+      'settings.githubRefreshing': '已在后台开始刷新，稍后刷新页面查看',
+      'settings.githubInvalidMinutes': '巡检间隔请填 5–1440 之间的整数',
+      'settings.githubInvalidHours': '缓存时长请填 1–720 之间的整数',
+      'form.ghReleaseTitle': '🌐 GitHub 发布',
+      'form.ghTagFilter': '标签过滤（可选），如 ^v 或 desktop-v',
+      'form.ghRefresh': '🔄 重新检测',
       'settings.about': '关于',
-      'settings.aboutVersion': '当前版本：2.4.10',
+      'settings.aboutVersion': '当前版本：2.5.0',
       'settings.account': '账号安全',
       'settings.currentPwd': '当前密码',
       'settings.newUsername': '新用户名',
@@ -404,6 +440,20 @@
       'card.remove': 'Delete',
       'card.website': '🌐 Website: ',
       'card.github': '🌐 GitHub: ',
+      'card.githubRelease': '🌐 GitHub release: ',
+      'gh.stable': 'Release',
+      'gh.prerelease': 'Pre-release',
+      'gh.loading': 'Checking the latest release on GitHub…',
+      'gh.needUrl': 'Fill in a GitHub repository URL to show its latest release',
+      'gh.error.disabled': 'GitHub release fetching is turned off in settings',
+      'gh.error.invalid_url': 'That is not a valid GitHub repository URL',
+      'gh.error.not_found': 'Repository not found, or no permission',
+      'gh.error.auth': 'Invalid token, or no access to this repository',
+      'gh.error.rate_limit': 'Rate limited by GitHub. Retry later or add a token in settings',
+      'gh.error.network': 'Network unreachable or timed out. Configure a proxy in settings',
+      'gh.error.no_release': 'This repository has no release yet',
+      'gh.error.unknown': 'Fetching failed, please retry later',
+      'gh.onlyPrerelease': 'Only pre-releases exist so far',
       'card.release': '📌 Releases: ',
       'card.docs': '📖 Docs: ',
       'card.support': '💻 Platforms: ',
@@ -526,8 +576,30 @@
       'settings.hotHint': '7 days = 0.6 × last 7 days + 0.4 × last 30 days (decayed); 30 days = single decayed window; off hides the Popular sort option.',
       'settings.searchSection': 'Search',
       'settings.searchHighlight': 'Highlight matched keywords',
+      'settings.githubSection': 'GitHub releases',
+      'settings.githubHint': 'Once a card has a GitHub repository URL, the newest stable and pre-release versions are fetched automatically and shown on the card as a “🌐 GitHub release” line. The server refreshes them on the schedule below.',
+      'settings.githubEnabled': 'Enable GitHub release fetching',
+      'settings.githubPrerelease': 'Also show pre-releases on cards',
+      'settings.githubToken': 'GitHub access token (optional, raises the rate limit)',
+      'settings.githubTokenEmpty': 'No token configured. Anonymous GitHub access allows only 60 requests per hour.',
+      'settings.githubTokenSet': 'Token is set (leave blank to keep it, enter a new one to replace).',
+      'settings.githubTokenClear': 'Clear token',
+      'settings.githubProxy': 'HTTP proxy (optional)',
+      'settings.githubCacheHours': 'Cache lifetime (hours, refetch after it expires)',
+      'settings.githubScanMinutes': 'Background scan interval (minutes)',
+      'settings.githubTest': 'Test connection',
+      'settings.githubRefreshAll': 'Refresh all now',
+      'settings.githubTesting': 'Testing…',
+      'settings.githubTestOk': 'Connected: {repo}, {ms}ms, quota left {left}/{limit}',
+      'settings.githubTestFail': 'Connection failed: {message}',
+      'settings.githubRefreshing': 'Refresh started in the background; reload the page shortly',
+      'settings.githubInvalidMinutes': 'Scan interval must be an integer between 5 and 1440',
+      'settings.githubInvalidHours': 'Cache lifetime must be an integer between 1 and 720',
+      'form.ghReleaseTitle': '🌐 GitHub release',
+      'form.ghTagFilter': 'Tag filter (optional), e.g. ^v or desktop-v',
+      'form.ghRefresh': '🔄 Re-check',
       'settings.about': 'About',
-      'settings.aboutVersion': 'Current version: 2.4.10',
+      'settings.aboutVersion': 'Current version: 2.5.0',
       'settings.account': 'Account security',
       'settings.currentPwd': 'Current password',
       'settings.newUsername': 'New username',
@@ -631,6 +703,8 @@
     },
     lang: 'zh-CN',
     siteIconDraft: '',
+    githubTokenClear: false,
+    ghPreviewTimer: null,
   };
 
   const els = {
@@ -1127,6 +1201,15 @@
     $('#settingHotBoard').checked = settings.hot_board !== '0';
     $('#settingLoginMaxFail').value = settings.login_max_fail ?? '0';
     $('#settingLoginLockMinutes').value = settings.login_lock_minutes ?? '0';
+    // GitHub 发布
+    $('#settingGithubEnabled').checked = settings.github_enabled !== '0';
+    $('#settingGithubPrerelease').checked = settings.github_show_prerelease !== '0';
+    $('#settingGithubProxy').value = settings.github_proxy || '';
+    $('#settingGithubCacheHours').value = settings.github_cache_hours || '12';
+    $('#settingGithubScanMinutes').value = settings.github_scan_minutes || '30';
+    $('#settingGithubToken').value = '';
+    state.githubTokenClear = false;
+    updateGithubTokenHint(!!settings.github_token_set);
     state.siteIconDraft = settings.site_icon || '';
     updateSiteIconPreview();
   }
@@ -1242,6 +1325,55 @@
     }
   }
 
+  function updateGithubTokenHint(hasToken) {
+    const hint = $('#githubTokenHint');
+    if (!hint) return;
+    hint.textContent = hasToken ? t('settings.githubTokenSet') : t('settings.githubTokenEmpty');
+  }
+
+  async function testGithubConnection() {
+    const resultEl = $('#githubTestResult');
+    const btn = $('#githubTest');
+    resultEl.textContent = t('settings.githubTesting');
+    resultEl.classList.remove('is-error');
+    btn.disabled = true;
+    try {
+      const data = await api('/api/github/test', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      if (data.ok) {
+        resultEl.textContent = t('settings.githubTestOk', {
+          repo: data.repo,
+          ms: data.elapsed_ms,
+          left: data.rate_remaining ?? '?',
+          limit: data.rate_limit ?? '?',
+        });
+      } else {
+        resultEl.classList.add('is-error');
+        resultEl.textContent = t('settings.githubTestFail', {
+          message: t('gh.error.' + (data.error || 'unknown')),
+        });
+      }
+    } catch (err) {
+      resultEl.classList.add('is-error');
+      resultEl.textContent = t('settings.githubTestFail', { message: err.message });
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function refreshAllGithubReleases() {
+    const errorEl = $('#githubError');
+    errorEl.textContent = '';
+    try {
+      await api('/api/github/refresh', { method: 'POST', body: JSON.stringify({}) });
+      toast(t('settings.githubRefreshing'));
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  }
+
   async function saveSettings() {
     const payload = {
       site_name: $('#settingSiteName').value.trim(),
@@ -1252,7 +1384,31 @@
       hot_window: $('#settingHotWindow').value,
       hot_board: $('#settingHotBoard').checked ? '1' : '0',
       search_highlight: $('#settingSearchHighlight').checked ? '1' : '0',
+      github_enabled: $('#settingGithubEnabled').checked ? '1' : '0',
+      github_show_prerelease: $('#settingGithubPrerelease').checked ? '1' : '0',
+      github_proxy: $('#settingGithubProxy').value.trim(),
     };
+    const githubToken = $('#settingGithubToken').value.trim();
+    if (githubToken) {
+      payload.github_token = githubToken;
+    } else if (state.githubTokenClear) {
+      payload.github_token_clear = true;
+    }
+    const readNumber = (selector, min, max, messageKey) => {
+      const raw = $(selector).value.trim();
+      if (raw === '') return String(min);
+      if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) {
+        throw new Error(t(messageKey));
+      }
+      return String(Number(raw));
+    };
+    try {
+      payload.github_cache_hours = readNumber('#settingGithubCacheHours', 1, 720, 'settings.githubInvalidHours');
+      payload.github_scan_minutes = readNumber('#settingGithubScanMinutes', 5, 1440, 'settings.githubInvalidMinutes');
+    } catch (err) {
+      $('#settingsError').textContent = err.message;
+      return;
+    }
     if (!payload.site_name) {
       $('#settingsError').textContent = t('settings.siteName');
       return;
@@ -1575,9 +1731,114 @@
       </div>`;
   }
 
+  // ---------------- GitHub 发布 ----------------
+  function formatReleaseDate(iso) {
+    if (!iso) return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '';
+    return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  }
+
+  function releaseTitle(entry) {
+    if (!entry || !entry.published_at) return '';
+    const date = new Date(entry.published_at);
+    if (Number.isNaN(date.getTime())) return entry.tag || '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${entry.tag} · ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  // 一条发布信息的文字：发行版 | v3.7.24 | 2026年11月20日
+  function releaseText(entry, kindKey) {
+    const parts = [t(kindKey), entry.tag];
+    const date = formatReleaseDate(entry.published_at);
+    if (date) parts.push(date);
+    return parts.join(' | ');
+  }
+
+  function releaseRowHtml(entry, kindKey, extraClass, withLabel) {
+    const href = safeHref(entry.url);
+    if (!href) return '';
+    const label = withLabel
+      ? `<span class="label">${escapeHtml(t('card.githubRelease'))}</span>`
+      : '';
+    return `
+      <div class="card-line${extraClass ? ' ' + extraClass : ''}">
+        ${label}
+        <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(releaseTitle(entry))}">${escapeHtml(releaseText(entry, kindKey))}</a>
+      </div>`;
+  }
+
+  function githubReleaseRows(info, withLabel) {
+    if (!info || typeof info !== 'object') return '';
+    const rows = [];
+    if (info.stable) rows.push(releaseRowHtml(info.stable, 'gh.stable', '', withLabel));
+    const showPre = (state.settings || {}).github_show_prerelease !== '0';
+    if (info.prerelease && showPre) {
+      rows.push(releaseRowHtml(info.prerelease, 'gh.prerelease', '', withLabel));
+    }
+    return rows.join('');
+  }
+
+  // 编辑弹窗里 GitHub 地址下方的预览区
+  function renderGithubPreview(info) {
+    const rowsEl = $('#ghReleaseRows');
+    const statusEl = $('#ghReleaseStatus');
+    if (!rowsEl || !statusEl) return;
+    const rows = githubReleaseRows(info, false);
+    rowsEl.innerHTML = rows;
+    const errorCode = (info && info.error) || '';
+    if (errorCode) {
+      const key = 'gh.error.' + errorCode;
+      const text = t(key);
+      statusEl.textContent = text.startsWith('gh.error.') ? t('gh.error.unknown') : text;
+      statusEl.classList.add('is-error');
+      return;
+    }
+    statusEl.classList.remove('is-error');
+    if (!rows && info && info.prerelease && (state.settings || {}).github_show_prerelease === '0') {
+      statusEl.textContent = t('gh.onlyPrerelease');
+    } else {
+      statusEl.textContent = '';
+    }
+  }
+
+  async function refreshGithubPreview() {
+    const box = $('#ghReleaseBox');
+    if (!box || !els.form) return;
+    const urlInput = els.form.querySelector('[name="url_github"]');
+    const filterInput = els.form.querySelector('[name="github_tag_filter"]');
+    if (!urlInput) return;
+    const url = urlInput.value.trim();
+    if (!url) {
+      box.hidden = true;
+      $('#ghReleaseRows').innerHTML = '';
+      $('#ghReleaseStatus').textContent = '';
+      return;
+    }
+    box.hidden = false;
+    const statusEl = $('#ghReleaseStatus');
+    statusEl.classList.remove('is-error');
+    statusEl.textContent = t('gh.loading');
+    const filter = filterInput ? filterInput.value.trim() : '';
+    try {
+      const data = await api(
+        `/api/github/release?url=${encodeURIComponent(url)}&filter=${encodeURIComponent(filter)}`
+      );
+      renderGithubPreview(data);
+    } catch (err) {
+      $('#ghReleaseRows').innerHTML = '';
+      statusEl.textContent = err.message;
+      statusEl.classList.add('is-error');
+    }
+  }
+
+  function scheduleGithubPreview() {
+    if (state.ghPreviewTimer) clearTimeout(state.ghPreviewTimer);
+    state.ghPreviewTimer = setTimeout(refreshGithubPreview, 600);
+  }
+
   // 自定义链接：每条一行「名称 ：链接」，紧跟在「文档链接」下方
-  function extraLinksHtml(links) {
-    return (links || [])
+  function extraLinksHtml(links) {    return (links || [])
       .filter((l) => l && l.text && safeHref(l.link))
       .map((l) => `
       <div class="card-line">
@@ -1708,6 +1969,7 @@
           <div class="card-links">
             ${linkRow('card.website', item.url_home, null, item.url_home_label, item.url_home_text, 'url_home')}
             ${linkRow('card.github', item.url_github, null, item.url_github_label, item.url_github_text, 'url_github')}
+            ${githubReleaseRows(item.github_release, true)}
             ${linkRow('card.release', item.url_release, null, item.url_release_label, item.url_release_text, 'url_release')}
             ${linkRow('card.docs', item.url_doc, null, item.url_doc_label, item.url_doc_text, 'url_doc')}
             ${extraLinksHtml(item.extra_links)}
@@ -2448,6 +2710,22 @@
       els.form.querySelector(`[name="${key}_label"]`).value = (item && item[`${key}_label`]) || '';
       els.form.querySelector(`[name="${key}_text"]`).value = (item && item[`${key}_text`]) || '';
     });
+    // GitHub 发布：先展示已缓存的结果，没有缓存且填了地址就现抓一次
+    const tagFilterInput = els.form.querySelector('[name="github_tag_filter"]');
+    if (tagFilterInput) tagFilterInput.value = (item && item.github_tag_filter) || '';
+    const ghBox = $('#ghReleaseBox');
+    const cachedRelease = item && item.github_release;
+    if (ghBox) {
+      const hasUrl = Boolean(item && item.url_github);
+      ghBox.hidden = !hasUrl;
+      if (hasUrl && cachedRelease && (cachedRelease.stable || cachedRelease.prerelease)) {
+        renderGithubPreview(cachedRelease);
+      } else {
+        $('#ghReleaseRows').innerHTML = '';
+        $('#ghReleaseStatus').textContent = '';
+        if (hasUrl) refreshGithubPreview();
+      }
+    }
     els.logoUrl.value = state.modalLogo;
 
     refreshFormCategories();
@@ -2526,6 +2804,7 @@
       els.formError.textContent = t('form.errorName');
       return;
     }
+    const tagFilterInput = els.form.querySelector('[name="github_tag_filter"]');
     const body = {
       name,
       category_ids: selectedCategoryIds(),
@@ -2548,6 +2827,7 @@
       platforms: {},
       licenses: [],
       card_color: (els.cardColorText.value || '').trim(),
+      github_tag_filter: tagFilterInput ? tagFilterInput.value.trim() : '',
     };
     els.form.querySelectorAll('input[name="platform"]').forEach((cb) => {
       body.platforms[cb.value] = cb.checked;
@@ -3093,6 +3373,18 @@
   $('#settingSiteIcon').addEventListener('input', () => {
     state.siteIconDraft = $('#settingSiteIcon').value.trim();
     updateSiteIconPreview();
+  });
+
+  // GitHub 发布：输入仓库地址或标签过滤后自动检测，也可手动重新检测
+  els.form.querySelector('[name="url_github"]').addEventListener('input', scheduleGithubPreview);
+  els.form.querySelector('[name="github_tag_filter"]').addEventListener('input', scheduleGithubPreview);
+  $('#ghReleaseRefresh').addEventListener('click', () => refreshGithubPreview());
+  $('#githubTest').addEventListener('click', testGithubConnection);
+  $('#githubRefreshAll').addEventListener('click', refreshAllGithubReleases);
+  $('#githubTokenClear').addEventListener('click', () => {
+    state.githubTokenClear = true;
+    $('#settingGithubToken').value = '';
+    updateGithubTokenHint(false);
   });
 
   $('#siteIconFile').addEventListener('change', () => {

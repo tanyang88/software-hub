@@ -10,8 +10,10 @@
 数据全部保存在 DATA_DIR 下的 SQLite 文件中，容器重启不丢。
 """
 
+import gzip
 import hashlib
 import hmac
+import http.client
 import io
 import json
 import math
@@ -22,7 +24,9 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 import zipfile
 from datetime import date, datetime, timedelta
@@ -59,7 +63,17 @@ DEFAULT_SETTINGS = {
     "search_highlight": "1",  # 搜索结果是否高亮关键词：1 / 0
     "login_max_fail": "0",  # 连续登录失败次数上限，0 表示不限制
     "login_lock_minutes": "0",  # 达到上限后的锁定时长（分钟），0 表示不限制
+    # GitHub 发布（Release）联动
+    "github_enabled": "1",  # 是否抓取并展示 GitHub 最新发布
+    "github_token": "",  # GitHub Access Token，仅管理员可写、不对外返回
+    "github_proxy": "",  # 可选 HTTP 代理，如 http://192.168.1.2:7890
+    "github_cache_hours": "12",  # 发布信息缓存时长（小时），过期后台重新抓取
+    "github_scan_minutes": "30",  # 后台巡检间隔（分钟），到点检查是否有过期条目
+    "github_show_prerelease": "1",  # 是否显示预发行版那一行
 }
+
+# 只允许管理员读写、绝不能出现在公开 /api/settings 响应里的设置项
+SECRET_SETTINGS = {"github_token"}
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -525,6 +539,18 @@ def init_db():
         if "hot_score" not in columns:
             conn.execute("ALTER TABLE software ADD COLUMN hot_score REAL NOT NULL DEFAULT 0")
             columns.append("hot_score")
+        # GitHub 发布联动：归一化仓库、最新 Release 快照、上次抓取时间、tag 过滤
+        for column, default in (
+            ("github_repo", "''"),
+            ("github_release", "'{}'"),
+            ("github_checked_at", "''"),
+            ("github_tag_filter", "''"),
+        ):
+            if column not in columns:
+                conn.execute(
+                    f"ALTER TABLE software ADD COLUMN {column} TEXT NOT NULL DEFAULT {default}"
+                )
+                columns.append(column)
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS events (
@@ -671,19 +697,40 @@ def migrate_to_multi_categories(conn):
 # ----------------------------------------------------------------------------
 # 设置
 # ----------------------------------------------------------------------------
-def get_settings():
+def get_settings(public=True):
+    """读取站点设置。
+
+    public=True 时按公开接口返回：敏感项（GitHub Token）不返回明文，
+    只用 github_token_set 告知前端是否已配置。
+    """
     conn = connect()
     try:
         rows = conn.execute("SELECT key, value FROM settings").fetchall()
         result = dict(DEFAULT_SETTINGS)
         result.update({r["key"]: r["value"] for r in rows})
-        return result
     finally:
         conn.close()
+    if public:
+        for key in SECRET_SETTINGS:
+            value = result.pop(key, "")
+            if key == "github_token":
+                result["github_token_set"] = bool(str(value or "").strip())
+    return result
 
 
 def update_settings(body):
     allowed = set(DEFAULT_SETTINGS.keys())
+    body = dict(body or {})
+    # Token 特殊处理：显式清除（github_token_clear）才写成空，前端留空表示「不修改」
+    if body.get("github_token_clear"):
+        body["github_token"] = ""
+    elif "github_token" in body:
+        token = str(body.get("github_token") or "").strip()
+        if token:
+            body["github_token"] = token
+        else:
+            body.pop("github_token", None)  # 留空 = 不修改
+    body.pop("github_token_clear", None)
     conn = connect()
     try:
         for key, value in body.items():
@@ -713,6 +760,490 @@ def update_settings(body):
     finally:
         conn.close()
     return get_settings()
+
+
+# ----------------------------------------------------------------------------
+# GitHub 发布（Release）抓取
+#   - 只依赖标准库 urllib，遵守「零第三方依赖」的约定
+#   - 结果按缓存时长落库，后台线程定期巡检过期条目
+#   - 抓取失败不影响卡片保存与列表加载
+# ----------------------------------------------------------------------------
+GITHUB_API_ROOT = "https://api.github.com"
+GH_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+GH_DEFAULT_TAG_PATTERN = r"^v?\d"  # 默认只认版本号式 tag，跳过 ios-vX / android-vX 之类的分支标签
+GH_PREVIEW_TTL = 60  # 编辑弹窗预览的内存缓存（秒）
+GH_PREVIEW_CACHE = {}
+GH_PREVIEW_LOCK = threading.Lock()
+GH_ERROR_TEXT = {
+    "disabled": "GitHub 发布功能已在设置中关闭",
+    "invalid_url": "不是有效的 GitHub 仓库地址",
+    "not_found": "仓库不存在或没有访问权限",
+    "auth": "Token 无效，或没有该仓库的访问权限",
+    "rate_limit": "访问过于频繁被 GitHub 限流，请稍后再试或在设置里填写 Token",
+    "network": "网络不通或超时，可在设置里配置代理地址",
+    "no_release": "该仓库还没有发布 Release",
+    "unknown": "抓取失败",
+}
+
+
+def parse_github_repo(url):
+    """把各种写法的 GitHub 地址归一化成 owner/repo，失败返回空串。
+
+    支持 https://github.com/a/b、带 .git、带尾斜杠、/releases、/tree/main 等子路径，
+    以及 github.com/a/b（省略协议）和 git@github.com:a/b.git。
+    """
+    raw = str(url or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("git@github.com:"):
+        raw = "https://github.com/" + raw.split(":", 1)[1]
+    elif "://" not in raw and raw.lower().startswith("github.com/"):
+        raw = "https://" + raw
+    try:
+        parsed = urllib.parse.urlparse(raw)
+    except ValueError:
+        return ""
+    host = (parsed.netloc or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if host != "github.com":
+        return ""
+    parts = [seg for seg in parsed.path.split("/") if seg]
+    if len(parts) < 2:
+        return ""
+    owner, repo = parts[0], parts[1]
+    if repo.endswith(".git"):
+        repo = repo[:-4]
+    full = f"{owner}/{repo}"
+    return full if GH_REPO_RE.match(full) else ""
+
+
+def match_github_tag(tag, pattern):
+    """判断 tag 是否符合过滤规则。
+
+    pattern 为空时用默认规则（版本号式 tag）；否则先按正则，正则非法时当字面前缀。
+    注意 pattern 非法或全部不匹配时，调用方会退回「不过滤」，避免整行消失。
+    """
+    tag = str(tag or "").strip()
+    pattern = str(pattern or "").strip()
+    if not pattern:
+        return bool(re.match(GH_DEFAULT_TAG_PATTERN, tag))
+    try:
+        return bool(re.search(pattern, tag))
+    except re.error:
+        return tag.lower().startswith(pattern.lower())
+
+
+def github_error_text(code):
+    code = str(code or "").strip()
+    if not code:
+        return ""
+    return GH_ERROR_TEXT.get(code, GH_ERROR_TEXT["unknown"])
+
+
+def _github_get(path, settings, timeout=6, attempts=1):
+    """调用 api.github.com，返回 {"data", "status", "rate_remaining", "rate_limit", "elapsed_ms"}。
+
+    两个可靠性细节：
+    - Token 失效（401）时自动退回匿名请求，公共仓库照样能拿到发布信息；
+    - 读取时按总时长设截止时间，避免网速很慢时一直挂着（Release 列表的正文很大）。
+    """
+    token = str(settings.get("github_token") or "").strip()
+    proxy = str(settings.get("github_proxy") or "").strip()
+    opener = (
+        urllib.request.build_opener(
+            urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+        )
+        if proxy
+        else urllib.request.build_opener()
+    )
+
+    def build(with_token):
+        request = urllib.request.Request(
+            GITHUB_API_ROOT + path,
+            headers={
+                "User-Agent": "software-hub",
+                "Accept": "application/vnd.github+json",
+                # Release 列表正文很大（Joplin 这种一次上 MB），必须让 GitHub 压缩后再传
+                "Accept-Encoding": "gzip",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+        if with_token and token:
+            request.add_header("Authorization", "Bearer " + token)
+        return request
+
+    def read_once(with_token):
+        deadline = time.time() + max(2, timeout)
+        with opener.open(build(with_token), timeout=max(2, timeout)) as response:
+            chunks = []
+            while True:
+                chunk = response.read(65536)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                if time.time() > deadline:
+                    raise TimeoutError("读取 GitHub 响应超时")
+            body = b"".join(chunks)
+            if str(response.headers.get("Content-Encoding") or "").lower() == "gzip":
+                body = gzip.decompress(body)
+            raw = body.decode("utf-8", "replace")
+            return {
+                "data": json.loads(raw or "null"),
+                "status": response.status,
+                "rate_remaining": response.headers.get("X-RateLimit-Remaining"),
+                "rate_limit": response.headers.get("X-RateLimit-Limit"),
+                "elapsed_ms": int(max(0, timeout - (deadline - time.time())) * 1000),
+            }
+
+    last_error = None
+    for attempt in range(max(1, attempts)):
+        started = time.time()
+        try:
+            try:
+                result = read_once(True)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 401 or not token:
+                    raise
+                result = read_once(False)
+            result["elapsed_ms"] = int((time.time() - started) * 1000)
+            return result
+        except (http.client.HTTPException, TimeoutError, ConnectionError) as exc:
+            last_error = exc  # 断流 / 超时：这类网络下很常见，按 attempts 重试
+            if attempt + 1 < max(1, attempts):
+                time.sleep(0.5)
+                continue
+        if last_error is not None:
+            raise last_error
+    raise TimeoutError("GitHub 请求失败")
+
+
+def _pick_release(repo, releases, want_prerelease, tag_filter):
+    """按「是否预发行版」挑一条最新 Release。"""
+    pool = []
+    for item in releases:
+        if not isinstance(item, dict) or item.get("draft"):
+            continue
+        if bool(item.get("prerelease")) != want_prerelease:
+            continue
+        tag = str(item.get("tag_name") or "").strip()
+        if not tag:
+            continue
+        pool.append(
+            {
+                "tag": tag,
+                "url": item.get("html_url")
+                or f"https://github.com/{repo}/releases/tag/{tag}",
+                "published_at": item.get("published_at") or item.get("created_at") or "",
+            }
+        )
+    if not pool:
+        return None
+    pool.sort(key=lambda entry: entry["published_at"], reverse=True)
+    for entry in pool:
+        if match_github_tag(entry["tag"], tag_filter):
+            return entry
+    # 过滤规则一条都没匹配上时退回最新一条，避免用户卡片的这一行直接消失
+    return pool[0]
+
+
+def fetch_github_release(repo, tag_filter="", settings=None, timeout=8, attempts=1):
+    """抓取某个仓库的最新正式版 / 最新预发行版。
+
+    返回结构（会整体存进 software.github_release）：
+    {"repo", "stable": {...}|None, "prerelease": {...}|None,
+     "error": ""|错误码, "error_detail": "", "checked_at", "checked_ts"}
+    """
+    settings = settings if settings is not None else get_settings(public=False)
+    result = {
+        "repo": repo,
+        "stable": None,
+        "prerelease": None,
+        "error": "",
+        "error_detail": "",
+        "checked_at": now_str(),
+        "checked_ts": int(time.time()),
+    }
+    if str(settings.get("github_enabled") or "1") == "0":
+        result["error"] = "disabled"
+        return result
+    if not repo:
+        result["error"] = "invalid_url"
+        return result
+    try:
+        payload = _github_get(
+            f"/repos/{repo}/releases?per_page=10", settings, timeout, attempts
+        )
+    except urllib.error.HTTPError as exc:  # 注意：HTTPError 是 URLError 的子类，必须先捕获
+        remaining = str(exc.headers.get("X-RateLimit-Remaining") or "") if exc.headers else ""
+        if exc.code == 404:
+            code = "not_found"
+        elif exc.code == 401:
+            code = "auth"
+        elif exc.code in (403, 429):
+            code = "rate_limit" if remaining.strip() == "0" else "auth"
+        else:
+            code = "unknown"
+        result["error"] = code
+        result["error_detail"] = f"HTTP {exc.code}"
+        return result
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        result["error"] = "network"
+        result["error_detail"] = str(exc)[:200]
+        return result
+    except (ValueError, json.JSONDecodeError) as exc:
+        result["error"] = "unknown"
+        result["error_detail"] = str(exc)[:200]
+        return result
+    except Exception as exc:  # noqa: BLE001  兜底：任何意外都不能让接口 500
+        result["error"] = "unknown"
+        result["error_detail"] = str(exc)[:200]
+        return result
+    releases = payload["data"]
+    if not isinstance(releases, list):
+        result["error"] = "unknown"
+        result["error_detail"] = "返回内容不是 Release 列表"
+        return result
+    if not releases:
+        result["error"] = "no_release"
+        return result
+    result["stable"] = _pick_release(repo, releases, False, tag_filter)
+    result["prerelease"] = _pick_release(repo, releases, True, tag_filter)
+    if not result["stable"] and not result["prerelease"]:
+        result["error"] = "no_release"
+    return result
+
+
+def parse_release_json(raw):
+    try:
+        data = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _release_ttl_seconds(settings):
+    try:
+        hours = float(settings.get("github_cache_hours") or 12)
+    except (TypeError, ValueError):
+        hours = 12.0
+    return max(1.0, hours) * 3600
+
+
+def ensure_github_release(
+    repo, tag_filter="", cached=None, settings=None, force=False, timeout=6, attempts=1
+):
+    """按缓存策略决定是否真的去抓一次；返回应落库的快照。
+
+    同仓库且未过期直接返回缓存；上一次失败过的条目 10 分钟内不重试，
+    避免网络不通时每次保存都卡一遍超时。
+    """
+    settings = settings if settings is not None else get_settings(public=False)
+    cached = cached if isinstance(cached, dict) else {}
+    if str(settings.get("github_enabled") or "1") == "0":
+        return cached
+    if not repo:
+        return cached
+    ttl = _release_ttl_seconds(settings)
+    if cached.get("error"):
+        ttl = min(ttl, 600)
+    same_repo = str(cached.get("repo") or "") == repo
+    age = int(time.time()) - int(cached.get("checked_ts") or 0)
+    if same_repo and not force and 0 <= age < ttl:
+        return cached
+    return fetch_github_release(repo, tag_filter, settings, timeout, attempts)
+
+
+def _store_github_release(conn, software_id, repo, snapshot):
+    conn.execute(
+        "UPDATE software SET github_repo = ?, github_release = ?, github_checked_at = ? "
+        "WHERE id = ?",
+        (
+            repo,
+            json.dumps(snapshot or {}, ensure_ascii=False),
+            (snapshot or {}).get("checked_at") or "",
+            software_id,
+        ),
+    )
+    conn.commit()
+
+
+def refresh_release_on_save(conn, software_id, url_github, tag_filter):
+    """保存卡片时顺手抓一次（缓存新鲜则跳过）。整段异常都不外抛，避免影响保存。
+
+    超时故意设得短：国内网络下抓 GitHub 可能很慢，不能让人点保存后干等。
+    这里抓失败就把重活交给后台线程（更长的超时 + 重试），保存本身立刻返回。
+    """
+    try:
+        repo = parse_github_repo(url_github)
+        row = conn.execute(
+            "SELECT github_repo, github_release FROM software WHERE id = ?", (software_id,)
+        ).fetchone()
+        if not repo:
+            if row and (row["github_repo"] or row["github_release"] not in ("", "{}")):
+                conn.execute(
+                    "UPDATE software SET github_repo = '', github_release = '{}', "
+                    "github_checked_at = '' WHERE id = ?",
+                    (software_id,),
+                )
+                conn.commit()
+            return
+        cached = parse_release_json(row["github_release"] if row else "{}")
+        force = str(row["github_repo"] or "") != repo if row else True
+        snapshot = ensure_github_release(
+            repo, tag_filter, cached, force=force, timeout=5, attempts=1
+        )
+        if snapshot:
+            _store_github_release(conn, software_id, repo, snapshot)
+        if isinstance(snapshot, dict) and snapshot.get("error") in ("network", "unknown"):
+            threading.Thread(
+                target=retry_release_async,
+                args=(software_id, repo, tag_filter),
+                daemon=True,
+            ).start()
+    except Exception as exc:  # noqa: BLE001
+        print("github refresh on save failed: %s" % exc, flush=True)
+
+
+def retry_release_async(software_id, repo, tag_filter):
+    """保存时的快速抓取失败后，用更长的超时再试一次并补写数据库。"""
+    try:
+        snapshot = fetch_github_release(repo, tag_filter, timeout=12, attempts=2)
+        if not snapshot:
+            return
+        conn = connect()
+        try:
+            _store_github_release(conn, software_id, repo, snapshot)
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001
+        print("github async retry failed: %s" % exc, flush=True)
+
+
+def scan_github_releases(limit=10):
+    """后台巡检：把过期的 GitHub 发布信息刷新一遍，返回实际刷新条数。"""
+    settings = get_settings(public=False)
+    if str(settings.get("github_enabled") or "1") == "0":
+        return 0
+    conn = connect()
+    try:
+        rows = conn.execute(
+            "SELECT id, url_github, github_tag_filter, github_repo, github_release "
+            "FROM software WHERE url_github <> ''"
+        ).fetchall()
+    finally:
+        conn.close()
+    refreshed = 0
+    for row in rows:
+        if refreshed >= limit:
+            break
+        repo = parse_github_repo(row["url_github"])
+        cached = parse_release_json(row["github_release"])
+        # 仓库地址被改过时应该立刻重抓，交回下一轮或保存时处理
+        if not repo or (row["github_repo"] and row["github_repo"] != repo):
+            continue
+        snapshot = ensure_github_release(
+            repo, row["github_tag_filter"] or "", cached, settings, timeout=10, attempts=2
+        )
+        if snapshot is cached:
+            continue
+        conn = connect()
+        try:
+            _store_github_release(conn, row["id"], repo, snapshot)
+        finally:
+            conn.close()
+        refreshed += 1
+        time.sleep(1.0)  # 对 GitHub 温和一点，避免被限流
+    return refreshed
+
+
+def github_refresh_loop():
+    """常驻后台线程：按「巡检间隔」检查是否有过期的发布信息需要刷新。"""
+    time.sleep(60)
+    while True:
+        wait_seconds = 1800
+        try:
+            settings = get_settings(public=False)
+            try:
+                minutes = float(settings.get("github_scan_minutes") or 30)
+            except (TypeError, ValueError):
+                minutes = 30.0
+            wait_seconds = int(max(5.0, minutes) * 60)
+            if str(settings.get("github_enabled") or "1") != "0":
+                scan_github_releases()
+        except Exception as exc:  # noqa: BLE001
+            print("github scan failed: %s" % exc, flush=True)
+        time.sleep(max(60, wait_seconds))
+
+
+def preview_github_release(url, tag_filter=""):
+    """编辑弹窗的即时预览：只读、不落库，带 60 秒内存缓存。"""
+    repo = parse_github_repo(url)
+    if not repo:
+        return {
+            "repo": "",
+            "stable": None,
+            "prerelease": None,
+            "error": "invalid_url",
+            "error_detail": "",
+        }
+    settings = get_settings(public=False)
+    token_hint = str(settings.get("github_token") or "")[:8]
+    cache_key = f"{repo}|{tag_filter or ''}|{token_hint}"
+    now = time.time()
+    with GH_PREVIEW_LOCK:
+        hit = GH_PREVIEW_CACHE.get(cache_key)
+        if hit and now - hit[0] < GH_PREVIEW_TTL:
+            return hit[1]
+    data = fetch_github_release(repo, tag_filter or "", settings)
+    with GH_PREVIEW_LOCK:
+        if len(GH_PREVIEW_CACHE) > 200:
+            GH_PREVIEW_CACHE.clear()
+        GH_PREVIEW_CACHE[cache_key] = (now, data)
+    return data
+
+
+def test_github_connection(url=""):
+    """设置页的「测试连接」：返回耗时与剩余额度，便于排查网络 / Token 问题。"""
+    settings = get_settings(public=False)
+    repo = parse_github_repo(url) or "octocat/Hello-World"
+    result = {
+        "ok": False,
+        "repo": repo,
+        "elapsed_ms": 0,
+        "rate_remaining": None,
+        "rate_limit": None,
+        "token": bool(str(settings.get("github_token") or "").strip()),
+        "error": "",
+        "error_detail": "",
+    }
+    try:
+        payload = _github_get(f"/repos/{repo}", settings)
+    except urllib.error.HTTPError as exc:
+        result["error"] = {404: "not_found", 401: "auth"}.get(exc.code, "unknown")
+        result["error_detail"] = f"HTTP {exc.code}"
+        return result
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        result["error"] = "network"
+        result["error_detail"] = str(exc)[:200]
+        return result
+    except (ValueError, json.JSONDecodeError) as exc:
+        result["error"] = "unknown"
+        result["error_detail"] = str(exc)[:200]
+        return result
+    except Exception as exc:  # noqa: BLE001  兜底：任何意外都不能让接口 500
+        result["error"] = "unknown"
+        result["error_detail"] = str(exc)[:200]
+        return result
+    result.update(
+        {
+            "ok": True,
+            "elapsed_ms": payload["elapsed_ms"],
+            "rate_remaining": payload["rate_remaining"],
+            "rate_limit": payload["rate_limit"],
+        }
+    )
+    return result
 
 
 # ----------------------------------------------------------------------------
@@ -904,6 +1435,11 @@ def row_software(row):
         "licenses": json.loads(row["licenses"] or "[]") if "licenses" in row.keys() else [],
         "pinned": bool(row["pinned"]) if "pinned" in row.keys() else False,
         "card_color": row["card_color"] if "card_color" in row.keys() else "",
+        "github_repo": row["github_repo"] if "github_repo" in row.keys() else "",
+        "github_release": parse_release_json(
+            row["github_release"] if "github_release" in row.keys() else "{}"
+        ),
+        "github_tag_filter": row["github_tag_filter"] if "github_tag_filter" in row.keys() else "",
         "created_at": row["created_at"],
         "updated_at": row["updated_at"] if "updated_at" in row.keys() else "",
     }
@@ -1063,6 +1599,8 @@ def parse_software_payload(body, conn):
         "platforms": clean_platforms,
         "licenses": clean_licenses,
         "card_color": card_color,
+        # GitHub 发布只接受 tag 过滤规则，最新发布内容一律由后端抓取，不接受前端提交
+        "github_tag_filter": text("github_tag_filter")[:60],
     }
 
 
@@ -1201,8 +1739,8 @@ def create_software(body):
                 url_doc, downloads, extra_links, platforms, licenses, card_color,
                 url_home_label, url_home_text, url_github_label, url_github_text,
                 url_release_label, url_release_text, url_doc_label, url_doc_text,
-                updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                github_tag_filter, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                        datetime('now', 'localtime'))""",
             (
                 values["name"],
@@ -1226,10 +1764,14 @@ def create_software(body):
                 values["url_release_text"],
                 values["url_doc_label"],
                 values["url_doc_text"],
+                values["github_tag_filter"],
             ),
         )
         save_category_links(conn, cur.lastrowid, values["category_ids"])
         conn.commit()
+        refresh_release_on_save(
+            conn, cur.lastrowid, values["url_github"], values["github_tag_filter"]
+        )
         return fetch_software(conn, cur.lastrowid)
     finally:
         conn.close()
@@ -1247,6 +1789,7 @@ def update_software(software_id, body):
                downloads = ?, extra_links = ?, platforms = ?, licenses = ?, card_color = ?,
                url_home_label = ?, url_home_text = ?, url_github_label = ?, url_github_text = ?,
                url_release_label = ?, url_release_text = ?, url_doc_label = ?, url_doc_text = ?,
+               github_tag_filter = ?,
                updated_at = datetime('now', 'localtime')
                WHERE id = ?""",
             (
@@ -1271,11 +1814,15 @@ def update_software(software_id, body):
                 values["url_release_text"],
                 values["url_doc_label"],
                 values["url_doc_text"],
+                values["github_tag_filter"],
                 software_id,
             ),
         )
         save_category_links(conn, software_id, values["category_ids"])
         conn.commit()
+        refresh_release_on_save(
+            conn, software_id, values["url_github"], values["github_tag_filter"]
+        )
         return fetch_software(conn, software_id)
     finally:
         conn.close()
@@ -1753,6 +2300,23 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/auth/me":
                 user = self.current_user()
                 return self.send_json({"logged_in": bool(user), "username": user or ""})
+            if path == "/api/github/release":
+                self.require_auth()
+                query = urllib.parse.parse_qs(parsed.query)
+                url = (query.get("url", [""])[0] or "").strip()
+                tag_filter = (query.get("filter", [""])[0] or "").strip()[:60]
+                try:
+                    data = preview_github_release(url, tag_filter)
+                except Exception as exc:  # noqa: BLE001  预览失败也要返回结构化错误，不能 500
+                    data = {
+                        "repo": "",
+                        "stable": None,
+                        "prerelease": None,
+                        "error": "unknown",
+                        "error_detail": str(exc)[:200],
+                    }
+                data["error_text"] = github_error_text(data.get("error") or "")
+                return self.send_json(data)
             if path == "/api/backup":
                 self.require_auth()
                 return self.send_backup()
@@ -1822,6 +2386,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.handle_upload(urllib.parse.parse_qs(parsed.query))
             if path == "/api/restore":
                 return self.handle_restore()
+            if path == "/api/github/refresh":
+                # 立即刷新：交给后台线程跑，避免一次请求里串行抓十几个仓库
+                threading.Thread(target=scan_github_releases, daemon=True).start()
+                return self.send_json({"ok": True})
+            if path == "/api/github/test":
+                body = self.read_body()
+                return self.send_json(test_github_connection(body.get("url") or ""))
             return self.send_error_json("接口不存在", 404)
         except AuthError as exc:
             return self.send_error_json(str(exc), 401)
@@ -1952,6 +2523,8 @@ def safe_join(root: Path, rel: str) -> Path:
 
 def main():
     init_db()
+    # GitHub 发布信息后台巡检（抓取失败只会打日志，不影响服务）
+    threading.Thread(target=github_refresh_loop, daemon=True).start()
     print("数据目录: %s" % DATA_DIR, flush=True)
     print("服务已启动: http://0.0.0.0:%d" % PORT, flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

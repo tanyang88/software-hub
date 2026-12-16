@@ -15,6 +15,7 @@
 - **卡片更新日期**：鼠标悬停在卡片上时，在「分享」按钮左侧以同样式的日期标签显示「更新日期：2026年11月28日」。日期取该软件最后一次编辑保存的时间，新增软件取创建时间；「只显示图标」模式、双列布局和 480px 以下窄屏因空间有限不显示日期。
 - **简介支持 Markdown**：软件简介可写基础 Markdown（加粗 `**x**`、斜体 `*x*`、删除线 `~~x~~`、行内代码 `` `x` ``、链接 `[文字](https://…)`、`- ` 列表、`## ` 小标题、换行），卡片前端按 Markdown 渲染，内容先做 HTML 转义，链接只允许 http/https。
 - **链接编辑**：官网、GitHub、版本更新、文档这四个链接统一为「名称 / 链接 / 显示文字」三列——名称留空就用默认名称（🌐 官方网站、🌐 GitHub 地址、📌 版本更新、📖 官方文档），链接留空则该行不显示，显示文字留空则卡片上直接显示链接地址本身。
+- **GitHub 发布**：在「添加 / 编辑软件」的「🌐 GitHub 地址」里填入仓库地址（`https://github.com/owner/repo` 或 `owner/repo` 均可），后端会自动解析仓库、抓取该仓库的 Release，取**最新正式版**与**最新预发行版**的 tag 和发布时间，在该行下方自动生成「🌐 Github 发布」行，链接指向 `https://github.com/owner/repo/releases/tag/{tag}`，显示文字为 `发行版 | v3.7.24 | 2026年11月20日` / `预发行版 | v3.8.4 | 2026年11月26日`，卡片上也按同样样式显示这两行。默认只认 `^v?\d` 形式的版本 tag（可跳过 `ios-v…`、`android-v…` 这类子产品线 tag），每张卡片还能填自定义「标签过滤」（如 `desktop-v`），过滤后一条都不匹配时回退到最新一条；仓库没有 Release 时提示「该仓库还没有发布 Release」。保存卡片时抓一次，后台按「缓存时长」定时刷新，「只显示图标」模式不显示这些行。
 - **其他链接**：编辑时在「版本更新链接 / 文档链接」下方可添加任意多条「名称 + 链接 + 显示文字」，行排版与「下载地址」一致（同样是三列 + 删除按钮，左右边界和列宽对齐），卡片上按填写顺序显示在「官方文档」下方，形如「镜像下载：高速镜像」；名称或链接留空的行保存时自动忽略。
 - **下载地址**：保持「名称 + 链接」两列，可添加多条；卡片上显示为「📥 下载地址： 名称 | 名称」，点击名称即跳转到对应链接。
 - **授权方式**：编辑时可多选「免费 / 订阅制 / 一次性买断 / 按量计费 / 基础免费+增值收费」，卡片在「下载地址」上一行显示为「💰 授权方式： 免费 | 订阅制」；不选则不显示该行。
@@ -41,6 +42,7 @@
   - **站点设置**：站点名称、站点副标题（品牌下方那行文案，默认「专属于你的软件收藏」）、网站标题、网站图标（支持上传，改完点「保存设置」即时生效，页面左上角图标和浏览器标签页图标会一起更新）、语言（简体中文 / English）。
   - **主题切换**：顶栏最右侧有「☀ 明亮 / ▢ 跟随系统 / ☾ 暗黑」三档切换（记住在当前浏览器），**默认「跟随系统」**；设置弹窗里不再单独提供外观主题。
   - **账号安全**：修改用户名、修改密码（需填当前密码）。
+  - **GitHub 发布**：启用 / 关闭自动抓取、卡片上是否同时显示预发行版、GitHub Access Token（保存后不回显，留空表示不修改，可「清除 Token」）、HTTP 代理、缓存时长（小时，默认 12）、后台巡检间隔（分钟，默认 30）；另有「测试连接」显示耗时与剩余配额、「立即刷新全部」手动触发一轮巡检。未配置 Token 时 GitHub 匿名访问每小时仅 60 次，Token 填错会自动回退匿名请求，不会让整站抓不到数据。
   - **备份与恢复**：一键下载备份 zip（数据库 + 上传的图标）；上传备份恢复，恢复会覆盖当前全部数据并强制重新登录。
 - 「退出登录」在右上角，不在设置弹窗里。
 
@@ -207,6 +209,8 @@ python app/server.py
 - 登录仍在网页里完成：不登录也能浏览，需要增删改时再登录；登录态保存在本机 WebView2 数据目录（`%APPDATA%\SoftwareHubClient\webview`），重启客户端仍保持。
 - 支持 http 局域网地址与有效证书的 https 域名；自签名证书会被 WebView2 拦截。
 - 运行需要系统 WebView2 Runtime（Windows 10/11 通常已自带）。
+- 页面内支持右键菜单：复制、粘贴、全选、在新窗口打开链接等，和普通浏览器一致。pywebview 默认只在调试模式开启该菜单，客户端里已在 WebView2 初始化后单独打开。
+- 页面内文字可用鼠标拖选，选中后可直接复制（pywebview 的 `text_select` 默认为 False，客户端已显式设为 True）。
 
 ### 构建
 
@@ -291,10 +295,13 @@ powershell -File client/build-client.ps1
 | PUT | `/api/settings` | 保存站点设置（只接受上表中的键） |
 | GET | `/api/backup` | 下载备份 zip |
 | POST | `/api/restore` | 恢复备份（zip 或裸 db 二进制） |
+| GET | `/api/github/release?url=&filter=` | 预览某仓库的 Release（编辑弹窗用），返回 `stable` / `prerelease` 两段 `{tag, url, published_at}`，失败时带 `error` 与中文 `error_text`；同一参数 60 秒内走内存缓存 |
+| POST | `/api/github/refresh` | 后台触发一轮全部卡片的 Release 巡检，立即返回 `{"ok": true}` |
+| POST | `/api/github/test` | 测试 GitHub 连通性，可带 `{"url": "..."}`，返回耗时与剩余配额 |
 
 `sort` 白名单：`default`、`updated`（最新更新）、`oldest`（最早上架）、`name_asc`（A-Z）、`name_desc`（Z-A）。
 
-软件对象字段：`name`、`category_ids`（所属分类 id 数组，可为空）、`category_names`（分类名称数组，只读返回）、`description`、`logo`、`url_home`、`url_github`、`url_release`、`url_doc`、`downloads`（`[{text, link}]`，`text` 为名称）、`extra_links`（自定义链接，`[{text, link, label?}]`，显示在官方文档下方）、`url_home_label` / `url_home_text`、`url_github_label` / `url_github_text`、`url_release_label` / `url_release_text`、`url_doc_label` / `url_doc_text`（四个固定链接的自定义名称与显示文字，留空则用内置默认）、`platforms`（`{windows, mac, linux, android, ios, harmonyos}` 布尔值）、`licenses`（授权方式字符串数组，取值 `free`/`subscription`/`onetime`/`metered`/`freemium`，空数组合法）、`pinned`（是否置顶）、`card_color`（卡片背景色，`#rgb` / `#rrggbb` / `#rrggbbaa`，空串为默认背景）。
+软件对象字段：`name`、`category_ids`（所属分类 id 数组，可为空）、`category_names`（分类名称数组，只读返回）、`description`、`logo`、`url_home`、`url_github`、`url_release`、`url_doc`、`downloads`（`[{text, link}]`，`text` 为名称）、`extra_links`（自定义链接，`[{text, link, label?}]`，显示在官方文档下方）、`url_home_label` / `url_home_text`、`url_github_label` / `url_github_text`、`url_release_label` / `url_release_text`、`url_doc_label` / `url_doc_text`（四个固定链接的自定义名称与显示文字，留空则用内置默认）、`platforms`（`{windows, mac, linux, android, ios, harmonyos}` 布尔值）、`licenses`（授权方式字符串数组，取值 `free`/`subscription`/`onetime`/`metered`/`freemium`，空数组合法）、`pinned`（是否置顶）、`card_color`（卡片背景色，`#rgb` / `#rrggbb` / `#rrggbbaa`，空串为默认背景）、`github_repo`（解析出的 `owner/repo`，只读返回）、`github_release`（`{repo, stable, prerelease, error, error_detail, checked_at, checked_ts}`，抓取结果，前端不接受写入）、`github_tag_filter`（自定义标签过滤）。
 
 ## 常见问题
 
@@ -307,6 +314,14 @@ powershell -File client/build-client.ps1
 - **登录失败被锁定**：在「设置 → 登录防护」里开启，连续失败达到设定次数后按分钟数锁定；锁定期间即使密码正确也无法登录。两项填 `0` 即关闭。忘记密码仍可用 `reset_password.py` 重置。
 
 ## 版本更新说明
+
+### 2.5.0
+- **GitHub 发布行**：在编辑弹窗的「🌐 GitHub 地址」填入仓库地址后，系统自动识别 `owner/repo` 并抓取 Release，在输入框下方生成 1–2 行「🌐 Github 发布」：正式版与预发行版各一行，链接直达 `releases/tag/{tag}`，文字为 `发行版 | v3.7.24 | 2026年11月20日`；卡片上同步显示，样式与其它链接行一致。
+- **标签过滤**：默认只匹配 `^v?\d` 版本 tag，可在预览区填自定义过滤（正则非法时按字面前缀处理），过滤后无匹配则回退最新一条；仓库无 Release 时给出明确提示。
+- **抓取与缓存**：保存卡片时抓一次（5 秒快速返回，失败转后台补写）；后台按「缓存时长」巡检，抓取走标准库 `urllib` + gzip 解压，不引入第三方依赖。
+- **设置新增「GitHub 发布」**：开关自动抓取、是否显示预发行版、Access Token（不回显、可清除）、HTTP 代理、缓存时长、后台巡检间隔、测试连接、立即刷新全部。
+- **新增接口**：`GET /api/github/release`、`POST /api/github/refresh`、`POST /api/github/test`；`software` 表新增 `github_repo`、`github_release`、`github_checked_at`、`github_tag_filter` 四列，旧库启动时自动加列。
+- **版本号**：设置 → 关于显示「当前版本：2.5.0」。
 
 ### 2.4.10
 - **修复图标模式日期**：「只显示图标」模式下不再显示「更新日期」标签，避免日期标签挤压图标和操作按钮；默认单列卡片及未登录状态行为不变。
