@@ -116,6 +116,9 @@
           </label>
           <button type="button" class="btn btn-small btn-danger" id="bulkDelete" data-i18n="bulk.delete">删除</button>
         </div>
+        <button type="button" class="btn btn-small btn-ghost gh-filter-btn" id="btnGithubFilter" aria-pressed="false" title="只看有 GitHub 地址的卡片">
+          <img src="/static/github.svg" alt="GitHub" class="gh-filter-icon">
+        </button>
         <button type="button" class="btn btn-small btn-ghost" id="btnHotPanel" data-i18n="hot.open">🔥 热门榜</button>
         <button type="button" class="btn btn-small btn-ghost" id="btnSelectMode" data-i18n="bulk.enter" hidden>多选</button>
         <label class="field-inline">
@@ -400,7 +403,7 @@ docker compose exec -e RESET_PASSWORD=新密码 software-hub python app/reset_pa
 
       <section class="settings-section">
         <h4 data-i18n="settings.about">关于</h4>
-        <p class="about-version" data-i18n="settings.aboutVersion">当前版本：2.5.0</p>
+        <p class="about-version" data-i18n="settings.aboutVersion">当前版本：2.5.1</p>
       </section>
 
     </div>
@@ -599,8 +602,11 @@ docker compose exec -e RESET_PASSWORD=新密码 software-hub python app/reset_pa
       <div class="import-sample-head">
         <span class="import-sample-title" data-i18n="import.sampleTitle">示例文档 / AI 提示词</span>
         <button type="button" class="btn btn-small btn-ghost" id="copyImportSample" data-i18n="import.copy">复制</button>
+        <button type="button" class="btn btn-small btn-ghost" id="useDefaultPrompt" data-i18n="import.promptDefault">默认</button>
+        <button type="button" class="btn btn-small btn-ghost" id="saveDefaultPrompt" data-i18n="import.promptSaveDefault">设为默认</button>
+        <button type="button" class="btn btn-small btn-ghost" id="resetDefaultPrompt" data-i18n="import.promptReset">恢复为初始</button>
       </div>
-      <pre class="import-sample" id="importSample" data-i18n="import.sample"></pre>
+      <textarea class="import-sample" id="importSample" spellcheck="false" rows="9"></textarea>
       <textarea id="importText" class="import-textarea" rows="7" maxlength="20000" data-i18n-ph="import.placeholder" placeholder="把软件资料粘贴到这里，例如：&#10;软件名称：7-Zip&#10;简介：免费开源的文件压缩工具&#10;官方网站：https://www.7-zip.org/&#10;支持系统：Windows, Linux&#10;授权方式：免费"></textarea>
       <label class="import-overwrite">
         <input type="checkbox" id="importOverwrite">

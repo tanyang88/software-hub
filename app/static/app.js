@@ -201,6 +201,13 @@
       'import.copy': '复制',
       'import.copied': '已复制',
       'import.copyFailed': '复制失败，请手动选择文本',
+      'import.promptDefault': '默认',
+      'import.promptSaveDefault': '设为默认',
+      'import.promptReset': '恢复为初始',
+      'import.promptSaved': '已把当前提示词设为默认',
+      'import.promptSaveFailed': '保存默认提示词失败',
+      'import.promptDefaultLoaded': '已载入默认提示词',
+      'import.promptResetDone': '已恢复为出厂的提示词',
       'import.sample': "请帮我收集这些软件的信息，并从软件资料中提取信息，且严格按以下markdown格式输出，不要添加解释，每个软件单独一段输出：\n```text\n软件名称：\n简介：\n官方网站：\nGitHub：\n版本更新：\n官方文档：\n图标：\n支持系统：\n授权方式：\n下载地址：名称 | 链接\n其他链接：名称 | 链接\n卡片背景色：\n```\n填写说明：\n- 软件名称为文字内容，只写软件的名称\n- 简介为文字内容，写软件的简介信息\n- 官方网站为链接URL，写软件的官方网站地址\n- GitHub为链接URL，写软件在GitHub网站的项目地址（仓库地址）\n- 版本更新为链接URL，写与软件版本更新有关的网页地址\n- 官方文档为链接URL，写与软件文档有关的网页地址，如果没有文档，可以用帮助页面或FAQ替代\n- 图标为链接URL，写软件图标文件的链接，找不到可以留空\n- 支持系统可写 Windows / Mac / Linux / Android / iOS / HarmonyOS\n- 授权方式可写 免费 / 订阅制 / 一次性买断 / 按量计费 / 基础免费+增值收费\n- 下载地址可写多行，每行一条，例如：官方网站的下载页面可以是 “下载地址：官方下载 | 链接”，GitHub网站的下载页面可是“下载地址：GitHub | 链接”，百度网盘的下载页面可以是“下载地址：百度网盘 | 链接”\n- 其他链接可写多行，每行一条，例如：Joplin插件的官方下载页面可以是“其他链接：插件下载 | 链接”\n- 没有的字段留空或删除该行",
       'import.placeholder': '把软件资料粘贴到这里，例如：\n软件名称：7-Zip\n简介：免费开源的文件压缩工具\n官方网站：https://www.7-zip.org/\n支持系统：Windows, Linux\n授权方式：免费',
       'import.overwrite': '覆盖表单中已有内容',
@@ -281,7 +288,7 @@
       'form.ghTagFilter': '标签过滤（可选），如 ^v 或 desktop-v',
       'form.ghRefresh': '🔄 重新检测',
       'settings.about': '关于',
-      'settings.aboutVersion': '当前版本：2.5.0',
+      'settings.aboutVersion': '当前版本：2.5.1',
       'settings.account': '账号安全',
       'settings.currentPwd': '当前密码',
       'settings.newUsername': '新用户名',
@@ -519,6 +526,13 @@
       'import.copy': 'Copy',
       'import.copied': 'Copied',
       'import.copyFailed': 'Copy failed — select the text manually',
+      'import.promptDefault': 'Default',
+      'import.promptSaveDefault': 'Set as default',
+      'import.promptReset': 'Restore original',
+      'import.promptSaved': 'Current prompt is now the default',
+      'import.promptSaveFailed': 'Failed to save the default prompt',
+      'import.promptDefaultLoaded': 'Default prompt loaded',
+      'import.promptResetDone': 'Restored the original prompt',
       'import.sample': "Please help me collect these software items and extract the information from the software details. Output strictly in the following markdown format, with no explanations, one block per software item:\n```text\nName:\nDescription:\nWebsite:\nGitHub:\nReleases:\nDocs:\nIcon:\nPlatforms:\nLicense:\nDownload: Name | URL\nOther link: Name | URL\nCard background:\n```\nNotes:\n- Name is plain text; write only the software name\n- Description is plain text; write a short description of the software\n- Website is a URL; write the official website\n- GitHub is a URL; write the GitHub repository address\n- Releases is a URL; write the page about version updates\n- Docs is a URL; write the documentation page; if there are no docs, a help page or FAQ is acceptable\n- Icon is a URL; write the software icon file URL; leave blank if not found\n- Platforms: Windows / Mac / Linux / Android / iOS / HarmonyOS\n- License: Free / Subscription / One-time purchase / Usage-based / Freemium\n- Download can have multiple lines, one per line, in the form “Download: Name | URL”\n- Other link can have multiple lines, one per line, in the form “Other link: Name | URL”\n- Leave missing fields blank or remove the line",
       'import.placeholder': 'Paste software details here, for example:\nName: 7-Zip\nDescription: Free and open-source file archiver\nWebsite: https://www.7-zip.org/\nPlatforms: Windows, Linux\nLicense: Free',
       'import.overwrite': 'Overwrite existing form content',
@@ -599,7 +613,7 @@
       'form.ghTagFilter': 'Tag filter (optional), e.g. ^v or desktop-v',
       'form.ghRefresh': '🔄 Re-check',
       'settings.about': 'About',
-      'settings.aboutVersion': 'Current version: 2.5.0',
+      'settings.aboutVersion': 'Current version: 2.5.1',
       'settings.account': 'Account security',
       'settings.currentPwd': 'Current password',
       'settings.newUsername': 'New username',
@@ -705,6 +719,8 @@
     siteIconDraft: '',
     githubTokenClear: false,
     ghPreviewTimer: null,
+    githubOnly: false,
+    ghClicks: {},
   };
 
   const els = {
@@ -1219,6 +1235,49 @@
     const data = await api('/api/auth/me');
     state.user = data.logged_in ? data.username : '';
     renderAuthUI();
+    await loadGithubClicks();
+  }
+
+  // 已点击过的「Github 发布」标签：只在登录状态读取，退出登录即清空显示
+  async function loadGithubClicks() {
+    if (!state.user) {
+      state.ghClicks = {};
+      return;
+    }
+    try {
+      const data = await api('/api/github/clicks');
+      const map = {};
+      const items = (data && data.items) || {};
+      Object.keys(items).forEach((key) => {
+        map[key] = new Set(items[key] || []);
+      });
+      state.ghClicks = map;
+    } catch (err) {
+      state.ghClicks = {};
+    }
+    if (state.items && state.items.length && typeof renderCards === 'function') renderCards();
+  }
+
+  function githubTagClicked(softwareId, tag) {
+    if (!state.user || !tag) return false;
+    const set = (state.ghClicks || {})[String(softwareId)];
+    return !!(set && set.has(tag));
+  }
+
+  async function recordGithubClick(softwareId, tag) {
+    if (!state.user || !tag) return;
+    const key = String(softwareId);
+    if (!state.ghClicks[key]) state.ghClicks[key] = new Set();
+    if (state.ghClicks[key].has(tag)) return;
+    state.ghClicks[key].add(tag);
+    try {
+      await api('/api/github/click', {
+        method: 'POST',
+        body: JSON.stringify({ software_id: Number(softwareId), tag }),
+      });
+    } catch (err) {
+      /* 记录失败不影响浏览，下次点击再试 */
+    }
   }
 
   function renderAuthUI() {
@@ -1540,6 +1599,7 @@
       // 忽略退出接口错误
     }
     state.user = '';
+    state.ghClicks = {}; // 退出登录后「Github 发布」链接恢复默认颜色
     renderAuthUI();
     renderCategories();
     renderCards();
@@ -1755,26 +1815,31 @@
     return parts.join(' | ');
   }
 
-  function releaseRowHtml(entry, kindKey, extraClass, withLabel) {
+  function releaseRowHtml(entry, kindKey, extraClass, withLabel, softwareId) {
     const href = safeHref(entry.url);
     if (!href) return '';
     const label = withLabel
       ? `<span class="label">${escapeHtml(t('card.githubRelease'))}</span>`
       : '';
+    // 点过的标签（登录状态）显示为灰暗色；版本更新换了新 tag 自然回到默认色
+    const clicked = softwareId && githubTagClicked(softwareId, entry.tag);
+    const attrs = softwareId
+      ? ` data-hit="github_release" data-gh-tag="${escapeHtml(entry.tag || '')}" data-gh-soft="${escapeHtml(String(softwareId))}"`
+      : '';
     return `
       <div class="card-line${extraClass ? ' ' + extraClass : ''}">
         ${label}
-        <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(releaseTitle(entry))}">${escapeHtml(releaseText(entry, kindKey))}</a>
+        <a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer"${attrs} title="${escapeHtml(releaseTitle(entry))}"${clicked ? ' class="is-clicked"' : ''}>${escapeHtml(releaseText(entry, kindKey))}</a>
       </div>`;
   }
 
-  function githubReleaseRows(info, withLabel) {
+  function githubReleaseRows(info, withLabel, softwareId) {
     if (!info || typeof info !== 'object') return '';
     const rows = [];
-    if (info.stable) rows.push(releaseRowHtml(info.stable, 'gh.stable', '', withLabel));
+    if (info.stable) rows.push(releaseRowHtml(info.stable, 'gh.stable', '', withLabel, softwareId));
     const showPre = (state.settings || {}).github_show_prerelease !== '0';
     if (info.prerelease && showPre) {
-      rows.push(releaseRowHtml(info.prerelease, 'gh.prerelease', '', withLabel));
+      rows.push(releaseRowHtml(info.prerelease, 'gh.prerelease', '', withLabel, softwareId));
     }
     return rows.join('');
   }
@@ -1969,7 +2034,7 @@
           <div class="card-links">
             ${linkRow('card.website', item.url_home, null, item.url_home_label, item.url_home_text, 'url_home')}
             ${linkRow('card.github', item.url_github, null, item.url_github_label, item.url_github_text, 'url_github')}
-            ${githubReleaseRows(item.github_release, true)}
+            ${githubReleaseRows(item.github_release, true, item.id)}
             ${linkRow('card.release', item.url_release, null, item.url_release_label, item.url_release_text, 'url_release')}
             ${linkRow('card.docs', item.url_doc, null, item.url_doc_label, item.url_doc_text, 'url_doc')}
             ${extraLinksHtml(item.extra_links)}
@@ -2252,6 +2317,7 @@
     if (state.q) params.set('q', state.q);
     if (state.platform) params.set('platform', state.platform);
     if (state.license) params.set('license', state.license);
+    if (state.githubOnly) params.set('has_github', '1');
     const data = await api(`/api/software?${params.toString()}`);
     state.items = data.items || [];
     state.total = data.total || 0;
@@ -2405,13 +2471,61 @@
     })).filter((row) => row.text && row.link);
   }
 
+  // ---- 导入弹窗的 AI 提示词：出厂内容 / 用户自定义默认 / 当前编辑 ----
+  function factoryImportPrompt() {
+    return t('import.sample');
+  }
+
+  function savedImportPrompt() {
+    return String((state.settings || {}).import_prompt || '').trim();
+  }
+
+  function currentImportPrompt() {
+    return savedImportPrompt() || factoryImportPrompt();
+  }
+
+  function fillImportSample(text) {
+    const el = $('#importSample');
+    if (!el) return;
+    el.value = text;
+  }
+
   function openImportDialog() {
     els.importError.textContent = '';
     els.importSummary.hidden = true;
     els.importText.value = '';
     els.importOverwrite.checked = false;
+    fillImportSample(currentImportPrompt());
     els.importModal.hidden = false;
     setTimeout(() => els.importText.focus(), 80);
+  }
+
+  // 「默认」：把编辑框内容换回默认提示词（设过默认就用默认，否则用出厂）
+  function useDefaultImportPrompt() {
+    fillImportSample(currentImportPrompt());
+    toast(t('import.promptDefaultLoaded'));
+  }
+
+  // 「设为默认」：把当前编辑内容存为默认提示词（存在服务端 settings，各端共享）
+  async function saveDefaultImportPrompt() {
+    const value = ($('#importSample') && $('#importSample').value || '').trim();
+    if (!value) return;
+    try {
+      const data = await api('/api/settings', {
+        method: 'PUT',
+        body: JSON.stringify({ import_prompt: value }),
+      });
+      state.settings = Object.assign({}, state.settings, { import_prompt: data.import_prompt || value });
+      toast(t('import.promptSaved'));
+    } catch (err) {
+      toast(err.message || t('import.promptSaveFailed'), true);
+    }
+  }
+
+  // 「恢复为初始」：把编辑框内容恢复为出厂提示词（不改变已保存的默认）
+  function resetImportPrompt() {
+    fillImportSample(factoryImportPrompt());
+    toast(t('import.promptResetDone'));
   }
 
   function closeImportDialog() {
@@ -2655,7 +2769,7 @@
 
   async function copyImportSample() {
     const sample = $('#importSample');
-    const text = sample ? sample.textContent : '';
+    const text = sample ? (sample.value || sample.textContent || '').trim() : '';
     if (!text) return;
     const button = $('#copyImportSample');
     let ok = false;
@@ -3234,6 +3348,12 @@
       if (hitCard) {
         trackEvent('link_click', { software_id: hitCard.dataset.id, field: hitLink.dataset.hit });
       }
+      // 「🌐 Github 发布」链接：登录状态下点过就变灰暗色
+      const ghTag = hitLink.dataset.ghTag;
+      if (ghTag && state.user) {
+        hitLink.classList.add('is-clicked');
+        recordGithubClick(hitLink.dataset.ghSoft || (hitCard && hitCard.dataset.id), ghTag);
+      }
     }
     // 「只显示图标」模式下点卡片：按名称搜索并以单卡片方式聚焦显示
     const card = event.target.closest('.card');
@@ -3314,6 +3434,17 @@
   $('#saveSettings').addEventListener('click', saveSettings);
   $('#saveLoginGuard').addEventListener('click', saveLoginGuard);
   els.btnHotPanel.addEventListener('click', openHotPanel);
+  // 只看有「🌐 GitHub 地址」的卡片：单击筛选，再单击恢复
+  const ghFilterBtn = $('#btnGithubFilter');
+  if (ghFilterBtn) {
+    ghFilterBtn.addEventListener('click', async () => {
+      state.githubOnly = !state.githubOnly;
+      ghFilterBtn.classList.toggle('is-active', state.githubOnly);
+      ghFilterBtn.setAttribute('aria-pressed', state.githubOnly ? 'true' : 'false');
+      state.page = 1;
+      await loadSoftware();
+    });
+  }
   $('#closeHot').addEventListener('click', () => { els.hotModal.hidden = true; });
   $('#closeHotFoot').addEventListener('click', () => { els.hotModal.hidden = true; });
   bindMaskClose(els.hotModal, () => { els.hotModal.hidden = true; });
@@ -3433,6 +3564,9 @@
   bindMaskClose(els.importModal, closeImportDialog);
   $('#applyImport').addEventListener('click', importFromClipboardText);
   $('#copyImportSample').addEventListener('click', copyImportSample);
+  if ($('#useDefaultPrompt')) $('#useDefaultPrompt').addEventListener('click', useDefaultImportPrompt);
+  if ($('#saveDefaultPrompt')) $('#saveDefaultPrompt').addEventListener('click', saveDefaultImportPrompt);
+  if ($('#resetDefaultPrompt')) $('#resetDefaultPrompt').addEventListener('click', resetImportPrompt);
   els.importText.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();

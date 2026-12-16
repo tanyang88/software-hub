@@ -70,6 +70,8 @@ DEFAULT_SETTINGS = {
     "github_cache_hours": "12",  # 发布信息缓存时长（小时），过期后台重新抓取
     "github_scan_minutes": "30",  # 后台巡检间隔（分钟），到点检查是否有过期条目
     "github_show_prerelease": "1",  # 是否显示预发行版那一行
+    # 导入弹窗里的 AI 提示词默认内容（留空表示用前端内置的出厂提示词）
+    "import_prompt": "",
 }
 
 # 只允许管理员读写、绝不能出现在公开 /api/settings 响应里的设置项
@@ -578,6 +580,12 @@ def init_db():
                 hits INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (term, date)
             );
+            CREATE TABLE IF NOT EXISTS github_clicks (
+                software_id INTEGER NOT NULL,
+                tag TEXT NOT NULL,
+                clicked_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+                PRIMARY KEY (software_id, tag)
+            );
             """
         )
         recompute_all_hot(conn)
@@ -736,10 +744,12 @@ def update_settings(body):
         for key, value in body.items():
             if key not in allowed:
                 continue
+            # 提示词内容较长，单独放宽长度上限
+            limit = 8000 if key == "import_prompt" else 500
             conn.execute(
                 "INSERT INTO settings (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, str(value)[:500]),
+                (key, str(value)[:limit]),
             )
         conn.commit()
         # 时间窗改了要按新窗口重算全部热度
@@ -1247,6 +1257,48 @@ def test_github_connection(url=""):
 
 
 # ----------------------------------------------------------------------------
+# 「🌐 Github 发布」链接点击记录：点过的标签在登录状态下显示为灰暗色
+# ----------------------------------------------------------------------------
+def mark_github_click(software_id, tag):
+    """记录某个软件某个发布 tag 被点击过（按 tag 存，版本更新后自动回到默认色）。"""
+    try:
+        software_id = int(software_id)
+    except (TypeError, ValueError):
+        return False
+    tag = str(tag or "").strip()[:120]
+    if not tag or software_id <= 0:
+        return False
+    conn = connect()
+    try:
+        exists = conn.execute("SELECT 1 FROM software WHERE id = ?", (software_id,)).fetchone()
+        if not exists:
+            return False
+        conn.execute(
+            "INSERT OR REPLACE INTO github_clicks (software_id, tag, clicked_at) "
+            "VALUES (?, ?, datetime('now', 'localtime'))",
+            (software_id, tag),
+        )
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def list_github_clicks():
+    """返回已点击过的发布标签：{"<software_id>": ["v3.7.24", ...]}。"""
+    conn = connect()
+    try:
+        rows = conn.execute("SELECT software_id, tag FROM github_clicks").fetchall()
+    finally:
+        conn.close()
+    result = {}
+    for row in rows:
+        key = str(row["software_id"])
+        result.setdefault(key, []).append(row["tag"])
+    return result
+
+
+# ----------------------------------------------------------------------------
 # 认证
 # ----------------------------------------------------------------------------
 def find_user(username):
@@ -1638,6 +1690,7 @@ def list_software(query):
     sort = query.get("sort", ["default"])[0]
     platform = (query.get("platform", [""])[0] or "").strip()
     license_key = (query.get("license", [""])[0] or "").strip()
+    has_github = (query.get("has_github", [""])[0] or "").strip() in ("1", "true", "yes")
     if sort == "hot" and hot_window_mode() == "off":
         sort = "default"  # 关闭热门统计时，按默认排序兜底
     order_by = SORT_OPTIONS.get(sort, SORT_OPTIONS["default"])
@@ -1674,6 +1727,9 @@ def list_software(query):
     if license_key in LICENSE_KEYS:
         where.append("EXISTS (SELECT 1 FROM json_each(s.licenses) je WHERE je.value = ?)")
         params.append(license_key)
+    # 只看填了 GitHub 地址的卡片
+    if has_github:
+        where.append("COALESCE(TRIM(s.url_github), '') <> ''")
 
     where_sql = ("WHERE " + " AND ".join(where)) if where else ""
     # 有搜索词时，名称相关的卡片优先，置顶/所选排序只作为次级规则
@@ -2317,6 +2373,9 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 data["error_text"] = github_error_text(data.get("error") or "")
                 return self.send_json(data)
+            if path == "/api/github/clicks":
+                self.require_auth()
+                return self.send_json({"items": list_github_clicks()})
             if path == "/api/backup":
                 self.require_auth()
                 return self.send_backup()
@@ -2393,6 +2452,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/github/test":
                 body = self.read_body()
                 return self.send_json(test_github_connection(body.get("url") or ""))
+            if path == "/api/github/click":
+                self.require_auth()
+                body = self.read_body()
+                ok = mark_github_click(body.get("software_id"), body.get("tag"))
+                return self.send_json({"ok": bool(ok)})
             return self.send_error_json("接口不存在", 404)
         except AuthError as exc:
             return self.send_error_json(str(exc), 401)
